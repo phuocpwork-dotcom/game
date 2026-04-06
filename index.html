@@ -3,14 +3,18 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Ultimatum Game Experiment</title>
-    <!-- Thư viện hỗ trợ -->
+    <title>Ultimatum Game Experiment - Live</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://unpkg.com/lucide@latest"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
     <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
     <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <!-- Firebase SDK -->
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
+
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
         body { font-family: 'Inter', sans-serif; background-color: #0a0a0c; color: #f3f4f6; }
@@ -24,6 +28,20 @@
     <script type="text/babel">
         const { useState, useEffect, useMemo, useRef } = React;
 
+        // Cấu hình Firebase của bạn
+        const firebaseConfig = {
+            apiKey: "AIzaSyBwG9hnDGfuPbi_9rKeoHD_YNrZwBw3Xz4",
+            authDomain: "gen-lang-client-0480589967.firebaseapp.com",
+            projectId: "gen-lang-client-0480589967",
+            appId: "1:681205161327:web:f7f6a584e91ec8bc411c9a"
+        };
+
+        // Khởi tạo Firebase
+        if (!firebase.apps.length) {
+            firebase.initializeApp(firebaseConfig);
+        }
+        const db = firebase.firestore();
+
         const App = () => {
             const [screen, setScreen] = useState('entry');
             const [name, setName] = useState('');
@@ -31,33 +49,49 @@
             const [mao, setMao] = useState(30000);
             const [results, setResults] = useState([]);
             const [showAdmin, setShowAdmin] = useState(false);
+            const [isConnected, setIsConnected] = useState(false);
 
             useEffect(() => {
-                const saved = localStorage.getItem('ultimatum_data');
-                if (saved) setResults(JSON.parse(saved));
-                lucide.createIcons();
+                // Kiểm tra kết nối và lắng nghe dữ liệu thời gian thực
+                const unsubscribe = db.collection("results")
+                    .orderBy("time", "desc")
+                    .onSnapshot((snapshot) => {
+                        const data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                        setResults(data);
+                        setIsConnected(true);
+                        lucide.createIcons();
+                    }, (err) => {
+                        console.error(err);
+                        setIsConnected(false);
+                    });
+
+                return () => unsubscribe();
             }, []);
 
-            useEffect(() => lucide.createIcons(), [screen, showAdmin]);
+            useEffect(() => lucide.createIcons(), [screen, showAdmin, isConnected]);
 
-            const handleSave = () => {
-                const newResult = { name, offer, mao, time: Date.now() };
-                const updated = [...results, newResult];
-                setResults(updated);
-                localStorage.setItem('ultimatum_data', JSON.stringify(updated));
-                setScreen('thanks');
+            const handleSave = async () => {
+                try {
+                    await db.collection("results").add({
+                        name, offer, mao, time: Date.now()
+                    });
+                    setScreen('thanks');
+                } catch (e) {
+                    alert("Lỗi kết nối: " + e.message);
+                }
             };
 
-            const resetData = () => {
-                if (confirm('Xóa toàn bộ dữ liệu?')) {
-                    setResults([]);
-                    localStorage.removeItem('ultimatum_data');
+            const resetData = async () => {
+                if (confirm('Xóa TOÀN BỘ dữ liệu thí nghiệm trên hệ thống?')) {
+                    const snapshot = await db.collection("results").get();
+                    const batch = db.batch();
+                    snapshot.docs.forEach(doc => batch.delete(doc.ref));
+                    await batch.commit();
                 }
             };
 
             return (
                 <div className="min-h-screen p-6 flex flex-col items-center justify-center relative overflow-hidden">
-                    {/* Background Glow */}
                     <div className="fixed top-[-10%] left-[-10%] w-[50%] h-[50%] bg-indigo-500/10 blur-[120px] rounded-full pointer-events-none"></div>
                     <div className="fixed bottom-[-10%] right-[-10%] w-[50%] h-[50%] bg-purple-500/10 blur-[120px] rounded-full pointer-events-none"></div>
 
@@ -69,25 +103,21 @@
                                         <i data-lucide="trending-up" className="w-10 h-10 text-indigo-400"></i>
                                     </div>
                                     <h1 className="text-4xl font-bold tracking-tight">Ultimatum Game</h1>
-                                    <p className="text-gray-400">Thí nghiệm kinh tế học hành vi về sự công bằng.</p>
+                                    <p className="text-gray-400">Thí nghiệm kinh tế học hành vi trực tuyến.</p>
+                                    
+                                    <div className="flex justify-center">
+                                        <span className={`text-[10px] uppercase tracking-widest px-3 py-1 rounded-full border ${isConnected ? 'bg-green-500/10 border-green-500/20 text-green-400' : 'bg-red-500/10 border-red-500/20 text-red-400'}`}>
+                                            {isConnected ? '● Đã kết nối trực tuyến' : '○ Đang kết nối...'}
+                                        </span>
+                                    </div>
                                 </div>
                                 <div className="glass p-8 rounded-[2rem] space-y-6">
                                     <div className="text-left space-y-2">
                                         <label className="text-sm font-medium text-gray-400 ml-1">Tên của bạn</label>
-                                        <input 
-                                            type="text" 
-                                            value={name}
-                                            onChange={(e) => setName(e.target.value)}
-                                            placeholder="Nhập tên để bắt đầu..."
-                                            className="w-full bg-black/40 border border-white/10 rounded-2xl py-4 px-6 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 transition-all"
-                                        />
+                                        <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Nhập tên để tham gia..." className="w-full bg-black/40 border border-white/10 rounded-2xl py-4 px-6 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 transition-all" />
                                     </div>
-                                    <button 
-                                        disabled={!name.trim()}
-                                        onClick={() => setScreen('game')}
-                                        className="w-full bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 py-4 rounded-2xl font-bold transition-all flex items-center justify-center gap-2"
-                                    >
-                                        Bắt đầu thí nghiệm <i data-lucide="chevron-right" className="w-5 h-5"></i>
+                                    <button disabled={!name.trim() || !isConnected} onClick={() => setScreen('game')} className="w-full bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 py-4 rounded-2xl font-bold transition-all flex items-center justify-center gap-2">
+                                        Bắt đầu <i data-lucide="chevron-right" className="w-5 h-5"></i>
                                     </button>
                                 </div>
                             </div>
@@ -99,8 +129,8 @@
                                     <div className="flex gap-4">
                                         <div className="w-10 h-10 bg-indigo-500/20 rounded-xl flex items-center justify-center shrink-0 text-indigo-400 font-bold">1</div>
                                         <div className="space-y-2">
-                                            <h3 className="text-xl font-bold">Người đề nghị (Proposer)</h3>
-                                            <p className="text-gray-400 text-sm">Bạn nhận được 100.000 VNĐ. Bạn chia cho người lạ bao nhiêu?</p>
+                                            <h3 className="text-xl font-bold">Người đề nghị</h3>
+                                            <p className="text-gray-400 text-sm">Bạn chia cho người lạ bao nhiêu từ 100.000đ?</p>
                                         </div>
                                     </div>
                                     <div className="space-y-4">
@@ -117,8 +147,8 @@
                                     <div className="flex gap-4">
                                         <div className="w-10 h-10 bg-purple-500/20 rounded-xl flex items-center justify-center shrink-0 text-purple-400 font-bold">2</div>
                                         <div className="space-y-2">
-                                            <h3 className="text-xl font-bold">Người phản hồi (Responder)</h3>
-                                            <p className="text-gray-400 text-sm">Số tiền TỐI THIỂU bạn chấp nhận là bao nhiêu? (Nếu ít hơn, cả hai nhận 0đ).</p>
+                                            <h3 className="text-xl font-bold">Người phản hồi</h3>
+                                            <p className="text-gray-400 text-sm">Mức TỐI THIỂU bạn chấp nhận là bao nhiêu?</p>
                                         </div>
                                     </div>
                                     <div className="space-y-4">
@@ -141,11 +171,11 @@
                                     <i data-lucide="check" className="w-10 h-10 text-green-400"></i>
                                 </div>
                                 <h2 className="text-3xl font-bold">Cảm ơn {name}!</h2>
-                                <p className="text-gray-400">Dữ liệu của bạn đã được lưu lại cho buổi học.</p>
+                                <p className="text-gray-400">Dữ liệu đã được đồng bộ hóa với Dashboard của Admin.</p>
                                 <div className="flex flex-col gap-4">
                                     <button onClick={() => setScreen('entry')} className="text-indigo-400 font-medium">Tham gia lại</button>
                                     <button onClick={() => setScreen('admin')} className="text-gray-500 text-sm flex items-center justify-center gap-2">
-                                        <i data-lucide="layout-dashboard" className="w-4 h-4"></i> Xem kết quả tổng hợp
+                                        <i data-lucide="layout-dashboard" className="w-4 h-4"></i> Xem Dashboard
                                     </button>
                                 </div>
                             </div>
@@ -154,7 +184,6 @@
                         {screen === 'admin' && <AdminDashboard results={results} onBack={() => setScreen('entry')} onReset={resetData} />}
                     </main>
 
-                    {/* Secret Admin Toggle */}
                     <div className="fixed bottom-6 right-6">
                         <button onClick={() => setShowAdmin(!showAdmin)} className="w-10 h-10 glass rounded-full flex items-center justify-center text-gray-600 hover:text-gray-300">
                             <i data-lucide="lock" className="w-4 h-4"></i>
@@ -177,53 +206,30 @@
 
             useEffect(() => {
                 if (results.length === 0) return;
-
                 const bins = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
                 const offerData = bins.map(b => results.filter(r => Math.floor(r.offer/10000) === b/10).length);
                 const maoData = bins.map(b => results.filter(r => Math.floor(r.mao/10000) === b/10).length);
-
                 const ctx1 = document.getElementById('offerChart').getContext('2d');
                 const ctx2 = document.getElementById('maoChart').getContext('2d');
-
                 if (chartRef1.current) chartRef1.current.destroy();
                 if (chartRef2.current) chartRef2.current.destroy();
-
-                chartRef1.current = new Chart(ctx1, {
-                    type: 'bar',
-                    data: {
-                        labels: bins.map(b => b + 'k'),
-                        datasets: [{ label: 'Số lượng Offer', data: offerData, backgroundColor: bins.map(b => b < 30 ? '#f87171' : '#6366f1'), borderRadius: 8 }]
-                    },
-                    options: { responsive: true, scales: { y: { beginAtZero: true, grid: { color: '#ffffff10' } } } }
-                });
-
-                chartRef2.current = new Chart(ctx2, {
-                    type: 'bar',
-                    data: {
-                        labels: bins.map(b => b + 'k'),
-                        datasets: [{ label: 'Số lượng MAO', data: maoData, backgroundColor: '#a78bfa', borderRadius: 8 }]
-                    },
-                    options: { responsive: true, scales: { y: { beginAtZero: true, grid: { color: '#ffffff10' } } } }
-                });
+                chartRef1.current = new Chart(ctx1, { type: 'bar', data: { labels: bins.map(b => b + 'k'), datasets: [{ label: 'Số lượng Offer', data: offerData, backgroundColor: bins.map(b => b < 30 ? '#f87171' : '#6366f1'), borderRadius: 8 }] }, options: { responsive: true, scales: { y: { beginAtZero: true, grid: { color: '#ffffff10' } } } } });
+                chartRef2.current = new Chart(ctx2, { type: 'bar', data: { labels: bins.map(b => b + 'k'), datasets: [{ label: 'Số lượng MAO', data: maoData, backgroundColor: '#a78bfa', borderRadius: 8 }] }, options: { responsive: true, scales: { y: { beginAtZero: true, grid: { color: '#ffffff10' } } } } });
             }, [results]);
 
             const rejectionRate = useMemo(() => {
                 if (results.length < 2) return 0;
                 let total = 0, rejected = 0;
-                results.forEach(p => results.forEach(r => {
-                    total++;
-                    if (p.offer < r.mao) rejected++;
-                }));
+                results.forEach(p => results.forEach(r => { total++; if (p.offer < r.mao) rejected++; }));
                 return ((rejected / total) * 100).toFixed(1);
             }, [results]);
 
             return (
                 <div className="space-y-8 pb-20">
                     <div className="flex justify-between items-center">
-                        <h2 className="text-2xl font-bold flex items-center gap-2"><i data-lucide="layout-dashboard" className="text-indigo-400"></i> Kết quả</h2>
+                        <h2 className="text-2xl font-bold flex items-center gap-2"><i data-lucide="layout-dashboard" className="text-indigo-400"></i> Dashboard</h2>
                         <button onClick={onBack} className="text-sm text-gray-500">Quay lại</button>
                     </div>
-
                     <div className="grid grid-cols-2 gap-4">
                         <div className="glass p-6 rounded-2xl">
                             <p className="text-xs text-gray-500 uppercase font-bold">Tổng mẫu</p>
@@ -234,28 +240,20 @@
                             <p className="text-3xl font-bold text-red-400">{rejectionRate}%</p>
                         </div>
                     </div>
-
                     <div className="glass p-6 rounded-[2rem] space-y-4">
-                        <h3 className="font-bold flex items-center gap-2"><i data-lucide="bar-chart-3" className="w-4 h-4"></i> Phân phối đề nghị (Offers)</h3>
+                        <h3 className="font-bold flex items-center gap-2">Phân phối đề nghị (Offers)</h3>
                         <canvas id="offerChart"></canvas>
                     </div>
-
                     <div className="glass p-6 rounded-[2rem] space-y-4">
-                        <h3 className="font-bold flex items-center gap-2"><i data-lucide="shield-alert" className="w-4 h-4"></i> Mức chấp nhận tối thiểu (MAO)</h3>
+                        <h3 className="font-bold flex items-center gap-2">Mức chấp nhận tối thiểu (MAO)</h3>
                         <canvas id="maoChart"></canvas>
                     </div>
-
                     <div className="bg-indigo-500/10 border border-indigo-500/20 p-8 rounded-[2rem] space-y-4">
-                        <h3 className="font-bold flex items-center gap-2"><i data-lucide="info" className="w-5 h-5"></i> Lý thuyết kinh tế</h3>
-                        <div className="bg-black/40 p-4 rounded-xl font-mono text-indigo-300 text-sm">
-                            U_i(x) = x_i - α_i max(x_j - x_i, 0) - β_i max(x_i - x_j, 0)
-                        </div>
-                        <p className="text-sm text-gray-400 italic">"Các đề nghị dưới 30% thường bị từ chối do tâm lý **Negative Reciprocity** (Sẵn sàng chịu thiệt để trừng phạt sự bất công)."</p>
+                        <h3 className="font-bold">Lý thuyết Kinh tế</h3>
+                        <div className="bg-black/40 p-4 rounded-xl font-mono text-indigo-300 text-sm">U_i(x) = x_i - α_i max(x_j - x_i, 0) - β_i max(x_i - x_j, 0)</div>
+                        <p className="text-sm text-gray-400 italic">"Các đề nghị dưới 30% thường bị từ chối do tâm lý **Negative Reciprocity**."</p>
                     </div>
-
-                    <button onClick={onReset} className="text-xs text-red-500/50 hover:text-red-500 flex items-center gap-1 mx-auto">
-                        <i data-lucide="refresh-cw" className="w-3 h-3"></i> Xóa dữ liệu thí nghiệm
-                    </button>
+                    <button onClick={onReset} className="text-xs text-red-500/50 hover:text-red-500 flex items-center gap-1 mx-auto"><i data-lucide="refresh-cw" className="w-3 h-3"></i> Xóa dữ liệu hệ thống</button>
                 </div>
             );
         };
